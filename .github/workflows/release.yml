@@ -1,0 +1,36 @@
+name: Compilar y publicar
+on:
+  push:
+    tags: ['v*.*.*']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - name: Versión y repositorio
+        shell: bash
+        run: |
+          npm pkg set repo="$GITHUB_REPOSITORY"
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then npm version "${GITHUB_REF_NAME#v}" --no-git-tag-version --allow-same-version; fi
+      - run: npm test
+      - run: npm run dist
+      - name: SHA-256
+        shell: bash
+        run: cd dist && sha256sum *.exe > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: |
+            dist/*.exe
+            dist/SHA256SUMS.txt
+      - if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/*.exe dist/SHA256SUMS.txt --generate-notes || gh release upload "$GITHUB_REF_NAME" dist/*.exe dist/SHA256SUMS.txt --clobber
